@@ -77,7 +77,8 @@ function renderUser() {
   box.replaceChildren();
   if (state.me) {
     const menu = h('button', { class: 'user-chip', title: 'Your profile', onclick: openProfile },
-      avatar(state.me), h('span', { text: state.me.name }));
+      avatar(state.me), h('span', { text: state.me.name }),
+      state.me.owner ? h('span', { class: 'tag owner', text: 'Owner' }) : state.me.admin ? h('span', { class: 'tag admin', text: 'Admin' }) : null);
     const out = h('button', { class: 'btn ghost small', text: 'Log out', onclick: logout });
     box.append(h('div', { class: 'actions' }, menu, out));
   } else {
