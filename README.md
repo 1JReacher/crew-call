@@ -25,7 +25,7 @@ Players filter the board on all of these, ask to join with the role they want an
 - **Terms of Service gate.** Everyone accepts the Terms once (and again when `TERMS_VERSION` changes) before they can post or join.
 - Reports, bans, and "delete my account" (removes everything stored about you).
 
-Also included: live updates (no refresh needed), in-page and desktop notifications, admin page (verification queue, reports, bans), optional Discord webhook that posts new LFGs into a channel, and a phone-friendly layout.
+Also included: live updates (no refresh needed), in-page and desktop notifications, admin page (search players, verify anyone by hand with or without the code, make or remove admins, ban and unban, close or delete posts, reports, verification queue), optional Discord webhook that posts new LFGs into a channel, and a phone-friendly layout.
 
 ## Run it
 
@@ -54,7 +54,7 @@ Crew Call only asks for the `identify` scope: your Discord id, name and avatar. 
 | `BASE_URL` | Public address of the site, no trailing slash |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | From your Discord application |
 | `DISCORD_WEBHOOK_URL` | Optional: post every new LFG into a Discord channel |
-| `ADMIN_DISCORD_IDS` | Comma-separated Discord user ids that can moderate |
+| `ADMIN_DISCORD_IDS` | Comma-separated Discord user ids that are owners (can moderate and make or remove admins) |
 | `MAX_OPEN_POSTS` | Open posts one person may host at once (default 2) |
 | `DB_FILE` | SQLite file location (default `data/crewcall.db`) |
 | `TRUST_PROXY` | `1` when behind nginx / Caddy / IIS / a tunnel |
@@ -62,7 +62,7 @@ Crew Call only asks for the `identify` scope: your Discord id, name and avatar. 
 | `RSI_AUTO_VERIFY` | `1` (default) = check the verify code on the public RSI profile automatically, `0` = moderators check by hand |
 | `MIN_DISCORD_ACCOUNT_DAYS` | Minimum Discord account age to log in (default 30, `0` = off) |
 | `TERMS_VERSION` | Bump when you change the Terms: everyone accepts again |
-| `ADMIN_CLAIM_CODE` | One-time code to make the first admin from the browser |
+| `ADMIN_CLAIM_CODE` | One-time code to make yourself the owner from the browser |
 | `DEV_LOGIN` | `1` for local testing: fake users at `/auth/dev?name=Alice`. Ignored when `NODE_ENV=production` |
 
 ### Hosting

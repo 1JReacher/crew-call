@@ -93,5 +93,12 @@ export function openDb(file) {
       if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
     }
   }
+  // v0.4: the admin who used the claim code (is_admin = 1 before owners existed) becomes the owner.
+  // Runs once per database (PRAGMA user_version).
+  if (db.prepare('PRAGMA user_version').get().user_version < 4) {
+    db.exec(`UPDATE users SET is_admin = 2 WHERE is_admin = 1 AND NOT EXISTS (SELECT 1 FROM users WHERE is_admin = 2)
+             AND id = (SELECT id FROM users WHERE is_admin = 1 ORDER BY created_at LIMIT 1)`);
+    db.exec('PRAGMA user_version = 4');
+  }
   return db;
 }

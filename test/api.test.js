@@ -208,3 +208,57 @@ test('automatic RSI verification', async () => {
   const lee = await login('Lee');
   assert.equal((await lee('/api/me', { method: 'PATCH', body: { rsi: 'KIT_SC' } })).status, 400);
 });
+
+test('admin tools: players, manual verify, admins, bans, posts', async () => {
+  const owner = await login('Admin'); // ADMIN_DISCORD_IDS = owner
+  assert.equal((await owner('/api/me')).data.user.owner, true);
+  const mo = await login('Mo', { ready: false });
+  await mo('/api/me/terms', { method: 'POST', body: { accept: true } });
+
+  // Find players
+  let r = await owner('/api/admin/users?q=Mo');
+  assert.ok(r.data.users.some((u) => u.id === 'dev-mo'));
+  assert.equal((await mo('/api/admin/users')).status, 403);
+
+  // Verify by hand without a code; a player with no handle needs one typed in.
+  assert.equal((await owner('/api/admin/users/dev-mo', { method: 'POST', body: { action: 'verify' } })).status, 400);
+  r = await owner('/api/admin/users/dev-mo', { method: 'POST', body: { action: 'verify', rsi: 'Mo_Real' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.user.verified, true);
+  assert.equal(r.data.user.rsi, 'Mo_Real');
+  assert.equal((await owner('/api/admin/users?filter=verified')).data.users.some((u) => u.id === 'dev-mo'), true);
+  r = await owner('/api/admin/users/dev-mo', { method: 'POST', body: { action: 'unverify' } });
+  assert.equal(r.data.user.verified, false);
+
+  // Owner verifies themself.
+  r = await owner('/api/admin/users/dev-admin', { method: 'POST', body: { action: 'verify' } });
+  assert.equal(r.data.user.verified, true);
+
+  // Owner makes an admin; that admin can moderate but not make admins or ban admins.
+  r = await owner('/api/admin/users/dev-mo', { method: 'POST', body: { action: 'admin' } });
+  assert.equal(r.data.user.admin, true);
+  const nia = await login('Nia');
+  assert.equal((await mo('/api/admin/users/dev-nia', { method: 'POST', body: { action: 'admin' } })).status, 403);
+  assert.equal((await mo('/api/admin/users/dev-admin', { method: 'POST', body: { action: 'ban' } })).status, 400);
+  assert.equal((await mo('/api/admin/users/dev-admin', { method: 'POST', body: { action: 'unadmin' } })).status, 403);
+
+  // Ban / unban
+  const { data: np } = await nia('/api/posts', { method: 'POST', body: post });
+  r = await mo('/api/admin/users/dev-nia', { method: 'POST', body: { action: 'ban' } });
+  assert.equal(r.data.user.banned, true);
+  assert.equal((await nia('/api/me')).data.user, null, 'banned user is logged out');
+  assert.equal((await owner(`/api/posts/${np.post.id}`)).data.post.status, 'closed');
+  r = await mo('/api/admin/users/dev-nia', { method: 'POST', body: { action: 'unban' } });
+  assert.equal(r.data.user.banned, false);
+
+  // Posts: list, delete
+  r = await mo('/api/admin/posts?status=all&q=Bounty');
+  assert.ok(r.data.posts.some((p) => p.id === np.post.id));
+  assert.equal((await mo(`/api/admin/posts/${np.post.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await owner(`/api/posts/${np.post.id}`)).status, 404);
+  assert.equal((await nia(`/api/admin/posts/1`, { method: 'DELETE' })).status, 401);
+
+  // Owner removes the admin again.
+  r = await owner('/api/admin/users/dev-mo', { method: 'POST', body: { action: 'unadmin' } });
+  assert.equal(r.data.user.admin, false);
+});

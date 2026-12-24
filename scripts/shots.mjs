@@ -72,6 +72,13 @@ try {
   await shot('form');
   await js("document.querySelector('#postDialog [data-close]').click(); document.querySelector('[data-tab=mine]').click()");
   await shot('mine');
+  // Admin page (start the server with ADMIN_DISCORD_IDS=dev-reacher to see it)
+  if ((await js("!document.querySelector('#adminTab').classList.contains('hidden')"))?.result?.value) {
+    await js("document.querySelector('[data-tab=admin]').click()");
+    await shot('admin-players');
+    await js("document.querySelector('[data-atab=posts]').click()");
+    await shot('admin-posts');
+  }
   await size(420, 860, true);
   await js("document.querySelector('[data-tab=board]').click()");
   await shot('mobile');

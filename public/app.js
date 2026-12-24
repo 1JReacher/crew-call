@@ -157,6 +157,12 @@ function buildFilters() {
   let timer;
   $('#search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 250); });
   $('#fOpen').addEventListener('change', refresh);
+  // Admin page controls
+  let aTimer;
+  const adminLater = () => { clearTimeout(aTimer); aTimer = setTimeout(() => refreshAdmin().catch((e) => toast(e.message, { err: true })), 250); };
+  document.querySelectorAll('#adminTabs [data-atab]').forEach((b) => { b.onclick = () => setAdminTab(b.dataset.atab); });
+  for (const id of ['#userSearch', '#postSearch']) $(id).addEventListener('input', adminLater);
+  for (const id of ['#userFilter', '#postFilter']) $(id).addEventListener('change', adminLater);
   $('#clearFilters').onclick = () => {
     for (const [key] of FILTERS) $(`#f-${key}`).value = '';
     $('#search').value = '';
@@ -225,9 +231,7 @@ async function refresh() {
       $('#hostingList').replaceChildren(...(hosting.length ? hosting.map(card) : [emptyBox('You are not hosting anything.')]));
       $('#joinedList').replaceChildren(...(joined.length ? joined.map(card) : [emptyBox('You have not joined a crew yet.')]));
     } else if (state.tab === 'admin') {
-      const [{ reports }, { queue }] = await Promise.all([api('api/admin/reports'), api('api/admin/verify')]);
-      $('#verifyList').replaceChildren(...(queue.length ? queue.map(verifyRow) : [emptyBox('Nobody is waiting.')]));
-      $('#reportList').replaceChildren(...(reports.length ? reports.map(reportRow) : [emptyBox('No open reports.')]));
+      await refreshAdmin();
     }
     updateBadge();
   } catch (e) { toast(e.message, { err: true }); }
@@ -243,32 +247,125 @@ async function updateBadge() {
   } catch { /* ignore */ }
 }
 
+// ---------- admin page ----------
+state.adminTab = 'users';
+const dateText = (ms) => (ms ? new Date(ms).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : '?');
+const rsiLink = (handle) => h('a', { href: rsiUrl(handle), target: '_blank', rel: 'noopener noreferrer', text: handle });
+
+async function refreshAdmin() {
+  const [{ reports }, { queue }] = await Promise.all([api('api/admin/reports'), api('api/admin/verify')]);
+  for (const [id, n] of [['#reportBadge', reports.length], ['#verifyBadge', queue.length]]) {
+    $(id).textContent = n; $(id).classList.toggle('hidden', !n);
+  }
+  const t = state.adminTab;
+  if (t === 'reports') $('#reportList').replaceChildren(...(reports.length ? reports.map(reportRow) : [emptyBox('No open reports.')]));
+  if (t === 'verify') $('#verifyList').replaceChildren(...(queue.length ? queue.map(verifyRow) : [emptyBox('Nobody is waiting.')]));
+  if (t === 'users') {
+    const qs = new URLSearchParams({ q: $('#userSearch').value, filter: $('#userFilter').value });
+    const { users, total } = await api(`api/admin/users?${qs}`);
+    $('#userCount').textContent = `${users.length} shown · ${total} players in total`;
+    $('#userList').replaceChildren(...(users.length ? users.map(userRow) : [emptyBox('No players match.')]));
+  }
+  if (t === 'posts') {
+    const qs = new URLSearchParams({ q: $('#postSearch').value, status: $('#postFilter').value });
+    const { posts } = await api(`api/admin/posts?${qs}`);
+    $('#adminPostList').replaceChildren(...(posts.length ? posts.map(adminPostRow) : [emptyBox('No posts match.')]));
+  }
+}
+
+function setAdminTab(tab) {
+  state.adminTab = tab;
+  document.querySelectorAll('#adminTabs [data-atab]').forEach((b) => b.classList.toggle('on', b.dataset.atab === tab));
+  document.querySelectorAll('#adminView [data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
+  refreshAdmin().catch((e) => toast(e.message, { err: true }));
+}
+
+async function userAction(u, action, body = {}) {
+  try {
+    await api(`api/admin/users/${encodeURIComponent(u.id)}`, { method: 'POST', body: { action, ...body } });
+    if (u.id === state.me.id) await loadMe();
+    await refreshAdmin();
+  } catch (e) { toast(e.message, { err: true }); }
+}
+
+function userRow(u) {
+  const tags = [
+    u.owner ? h('span', { class: 'tag owner', text: 'Owner' }) : u.admin ? h('span', { class: 'tag admin', text: 'Admin' }) : null,
+    u.verified ? h('span', { class: 'tag good', text: '✓ Verified' }) : u.requested ? h('span', { class: 'tag', text: 'Waiting for verification' }) : null,
+    u.banned ? h('span', { class: 'tag bad', text: 'Banned' }) : null,
+  ].filter(Boolean);
+  const btn = (text, cls, fn) => h('button', { type: 'button', class: `btn small ${cls}`, text, onclick: fn });
+  const actions = [];
+  if (!u.verified) {
+    actions.push(btn('Verify', 'good', () => {
+      const handle = prompt(`Verify ${u.name}. RSI handle (no bio code needed):`, u.rsi || '');
+      if (handle === null) return;
+      userAction(u, 'verify', { rsi: handle.trim() });
+    }));
+  } else actions.push(btn('Remove badge', '', () => confirm(`Remove the verified badge from ${u.name}?`) && userAction(u, 'unverify')));
+  if (state.me.owner && !u.owner) {
+    actions.push(u.admin
+      ? btn('Remove admin', '', () => confirm(`Remove admin from ${u.name}?`) && userAction(u, 'unadmin'))
+      : !u.banned && btn('Make admin', '', () => confirm(`Make ${u.name} an admin? They can verify, ban and delete posts.`) && userAction(u, 'admin')));
+  }
+  if (u.id !== state.me.id && !u.admin) {
+    actions.push(u.banned
+      ? btn('Unban', '', () => userAction(u, 'unban'))
+      : btn('Ban', 'danger', () => confirm(`Ban ${u.name}? Their open posts close and they cannot log in again.`) && userAction(u, 'ban')));
+  }
+  return h('div', { class: 'report-row admin-row' }, avatar(u),
+    h('div', { class: 'grow' },
+      h('div', {}, h('b', { text: u.name }), ' ', h('span', { class: 'meta', text: `@${u.username}` }), ' ', ...tags),
+      h('div', { class: 'meta' },
+        'RSI: ', u.rsi ? rsiLink(u.rsi) : 'not set',
+        u.code ? [' · code ', h('span', { class: 'code small', text: u.code })] : null,
+        ` · ${u.openPosts} open post${u.openPosts === 1 ? '' : 's'} · joined ${dateText(u.joinedAt)} · last seen ${dateText(u.lastSeen)}`
+          + (u.discordCreatedAt ? ` · Discord account from ${dateText(u.discordCreatedAt)}` : "")),
+      h('div', { class: 'meta id', text: `Discord id ${u.id}` })),
+    h('div', { class: 'actions' }, ...actions.filter(Boolean)));
+}
+
+function adminPostRow(p) {
+  const btn = (text, cls, fn) => h('button', { type: 'button', class: `btn small ${cls}`, text, onclick: fn });
+  const run = async (fn) => { try { await fn(); await refreshAdmin(); } catch (e) { toast(e.message, { err: true }); } };
+  return h('div', { class: 'report-row admin-row' }, avatar(p.host),
+    h('div', { class: 'grow' },
+      h('div', {}, h('b', { text: p.title }), ' ',
+        h('span', { class: `tag ${p.status === 'open' ? 'good' : ''}`, text: p.status === 'open' ? 'Open' : 'Closed' }),
+        p.reports ? h('span', { class: 'tag bad', text: `${p.reports} report${p.reports === 1 ? '' : 's'}` }) : null),
+      h('div', { class: 'meta', text: `${p.host.name} (@${p.host.username})${p.host.rsi ? ` · RSI ${p.host.rsi}` : ''} · crew ${p.crew}/${p.crewNeeded} · posted ${dateText(p.createdAt)}` })),
+    h('div', { class: 'actions' },
+      btn('Open', '', () => openDetail(p.id)),
+      p.status === 'open' && btn('Close', '', () => confirm(`Close "${p.title}"?`) && run(() => api(`api/posts/${p.id}/close`, { method: 'POST' }))),
+      btn('Delete', 'danger', () => confirm(`Delete "${p.title}" for good? This cannot be undone.`) && run(() => api(`api/admin/posts/${p.id}`, { method: 'DELETE' }))),
+      btn('Ban host', 'danger', () => confirm(`Ban ${p.host.name}? Their open posts close and they cannot log in again.`)
+        && run(() => api(`api/admin/users/${encodeURIComponent(p.host.id)}`, { method: 'POST', body: { action: 'ban' } })))));
+}
+
 function verifyRow(u) {
   const decide = (approve) => async () => {
-    try { await api(`api/admin/verify/${u.id}`, { method: 'POST', body: { approve } }); refresh(); }
+    try { await api(`api/admin/verify/${u.id}`, { method: 'POST', body: { approve } }); refreshAdmin(); }
     catch (e) { toast(e.message, { err: true }); }
   };
   return h('div', { class: 'report-row' }, avatar(u),
     h('div', { class: 'grow' },
       h('b', { text: `${u.name} (Discord: ${u.username})` }),
-      h('div', { class: 'meta' }, 'RSI: ', h('a', { href: rsiUrl(u.rsi), target: '_blank', rel: 'noopener noreferrer', text: u.rsi }),
-        ' · look for code ', h('span', { class: 'code', text: u.code }))),
-    h('button', { class: 'btn small good', text: 'Code found: verify', onclick: decide(true) }),
+      h('div', { class: 'meta' }, 'RSI: ', rsiLink(u.rsi), ' · look for code ', h('span', { class: 'code small', text: u.code }))),
+    h('button', { class: 'btn small good', text: 'Verify', onclick: decide(true) }),
     h('button', { class: 'btn small danger', text: 'Not found', onclick: decide(false) }));
 }
 
 function reportRow(r) {
+  const run = async (fn) => { try { await fn(); await refreshAdmin(); } catch (e) { toast(e.message, { err: true }); } };
   return h('div', { class: 'report-row' },
     h('div', { class: 'grow' },
       h('b', { text: r.title || '(deleted post)' }), h('div', { class: 'meta', text: `by ${r.reporter}: ${r.reason}` })),
     r.post_id && h('button', { class: 'btn small', text: 'Open', onclick: () => openDetail(r.post_id) }),
-    r.host_id && h('button', { class: 'btn small danger', text: 'Ban host', onclick: async () => {
-      if (!confirm('Ban this host? Their posts close and they cannot log in again.')) return;
-      await api(`api/admin/ban/${r.host_id}`, { method: 'POST' }); refresh();
-    } }),
-    h('button', { class: 'btn small', text: 'Resolve', onclick: async () => {
-      await api(`api/admin/reports/${r.id}/resolve`, { method: 'POST' }); refresh();
-    } }));
+    r.post_id && h('button', { class: 'btn small danger', text: 'Delete post', onclick: () => confirm('Delete this post for good?')
+      && run(() => api(`api/admin/posts/${r.post_id}`, { method: 'DELETE' })) }),
+    r.host_id && h('button', { class: 'btn small danger', text: 'Ban host', onclick: () => confirm('Ban this host? Their posts close and they cannot log in again.')
+      && run(() => api(`api/admin/users/${encodeURIComponent(r.host_id)}`, { method: 'POST', body: { action: 'ban' } })) }),
+    h('button', { class: 'btn small', text: 'Resolve', onclick: () => run(() => api(`api/admin/reports/${r.id}/resolve`, { method: 'POST' })) }));
 }
 
 function setTab(tab) {

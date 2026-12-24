@@ -15,7 +15,7 @@
     <nav class="tabs">
       <button class="tab active" data-tab="board">Board</button>
       <button class="tab" data-tab="mine">My crews <span id="mineBadge" class="badge hidden"></span></button>
-      <button class="tab hidden" data-tab="admin" id="adminTab">Reports</button>
+      <button class="tab hidden" data-tab="admin" id="adminTab">Admin</button>
     </nav>
     <div class="spacer"></div>
     <button id="newPostBtn" class="btn primary">+ Post LFG</button>
@@ -50,11 +50,36 @@
     </section>
 
     <section id="adminView" class="view hidden">
-      <h2>RSI verification requests</h2>
-      <p class="meta">Open the profile, check the code is in the bio, then approve. Never automate this: CIG's Terms forbid bots on their site.</p>
-      <div id="verifyList"></div>
-      <h2>Open reports</h2>
-      <div id="reportList"></div>
+      <div class="admin-tabs" id="adminTabs">
+        <button class="chip on" data-atab="users">Players</button>
+        <button class="chip" data-atab="posts">Posts</button>
+        <button class="chip" data-atab="reports">Reports <span class="badge hidden" id="reportBadge"></span></button>
+        <button class="chip" data-atab="verify">Verify queue <span class="badge hidden" id="verifyBadge"></span></button>
+      </div>
+      <div class="admin-pane" data-pane="users">
+        <div class="admin-bar">
+          <input id="userSearch" type="search" placeholder="Search Discord name, RSI handle or Discord id" maxlength="60">
+          <select id="userFilter">
+            <option value="all">Everyone</option><option value="waiting">Waiting for verification</option>
+            <option value="unverified">Not verified</option><option value="verified">Verified</option>
+            <option value="admins">Admins</option><option value="banned">Banned</option>
+          </select>
+        </div>
+        <p class="meta" id="userCount"></p>
+        <div id="userList"></div>
+      </div>
+      <div class="admin-pane hidden" data-pane="posts">
+        <div class="admin-bar">
+          <input id="postSearch" type="search" placeholder="Search title, host or RSI handle" maxlength="60">
+          <select id="postFilter"><option value="open">Open</option><option value="closed">Closed</option><option value="all">All</option></select>
+        </div>
+        <div id="adminPostList"></div>
+      </div>
+      <div class="admin-pane hidden" data-pane="reports"><div id="reportList"></div></div>
+      <div class="admin-pane hidden" data-pane="verify">
+        <p class="meta">Players who asked for a badge. Automatic checks run by themselves; you can also check the profile and decide here.</p>
+        <div id="verifyList"></div>
+      </div>
     </section>
   </main>
 

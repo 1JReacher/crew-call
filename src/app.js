@@ -17,7 +17,10 @@ export function createApp(cfg) {
   const app = express();
   const secureCookies = cfg.baseUrl.startsWith('https://');
   const admins = new Set(cfg.adminIds);
+  // is_admin: 0 = player, 1 = admin, 2 = owner (claimed with ADMIN_CLAIM_CODE).
+  // Owners (and ADMIN_DISCORD_IDS) can make and remove admins; admins do everything else.
   const isAdmin = (id) => admins.has(id) || !!q('SELECT is_admin FROM users WHERE id = ?').get(id)?.is_admin;
+  const isOwner = (id) => admins.has(id) || q('SELECT is_admin FROM users WHERE id = ?').get(id)?.is_admin === 2;
   // The app may live under a sub-path (e.g. https://example.com/crewcall). The
   // proxy strips that prefix; we only need it for redirects and cookie paths.
   const home = `${new URL(cfg.baseUrl).pathname.replace(/\/$/, '')}/`;
@@ -239,7 +242,7 @@ export function createApp(cfg) {
     if (!req.user) return res.json({ user: null });
     const u = req.user;
     res.json({ user: {
-      ...pub(u), username: u.username, region: u.region, bio: u.bio, admin: isAdmin(u.id),
+      ...pub(u), username: u.username, region: u.region, bio: u.bio, admin: isAdmin(u.id), owner: isOwner(u.id),
       termsAccepted: u.tos_version === termsVersion,
       verifyCode: u.rsi_verified ? null : u.rsi_code, verifyRequested: !!u.rsi_requested,
     } });
@@ -602,8 +605,111 @@ export function createApp(cfg) {
     const want = Buffer.from(String(cfg.adminClaimCode || ''));
     const got = Buffer.from(String(req.body.code || ''));
     if (!want.length || want.length !== got.length || !timingSafeEqual(want, got)) throw new Bad('Wrong claim code.', 403);
-    if (q('SELECT 1 FROM users WHERE is_admin = 1').get()) throw new Bad('An admin was already claimed.', 409);
-    q('UPDATE users SET is_admin = 1 WHERE id = ?').run(u.id);
+    if (q('SELECT 1 FROM users WHERE is_admin = 2').get()) throw new Bad('An admin was already claimed.', 409);
+    q('UPDATE users SET is_admin = 2 WHERE id = ?').run(u.id);
+    res.json({ ok: true });
+  }));
+
+  // ---------- admin: users ----------
+  const adminUser = (u) => ({
+    ...pub(u), username: u.username, banned: !!u.banned, admin: isAdmin(u.id), owner: isOwner(u.id),
+    requested: !!u.rsi_requested, code: u.rsi_verified ? null : u.rsi_code,
+    joinedAt: u.created_at, lastSeen: u.last_seen, discordCreatedAt: discordCreatedAt(u.id),
+    openPosts: q("SELECT COUNT(*) AS n FROM posts WHERE host_id = ? AND status = 'open'").get(u.id).n,
+  });
+  app.get('/api/admin/users', wrap((req, res) => {
+    needAdmin(req);
+    const text = String(req.query.q || '').trim().slice(0, 60);
+    const like = `%${text.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    const where = {
+      all: '1', admins: 'is_admin > 0', banned: 'banned = 1', verified: 'rsi_verified = 1',
+      unverified: 'rsi_verified = 0', waiting: 'rsi_requested = 1 AND rsi_verified = 0',
+    }[req.query.filter] || '1';
+    let rows = q(`SELECT * FROM users WHERE ${where} AND (? = '' OR id = ? OR username LIKE ? ESCAPE '\\'
+      OR global_name LIKE ? ESCAPE '\\' OR rsi_handle LIKE ? ESCAPE '\\') ORDER BY last_seen DESC LIMIT 100`)
+      .all(text, text, like, like, like);
+    if (req.query.filter === 'admins') rows = rows.concat(q('SELECT * FROM users WHERE is_admin = 0').all().filter((u) => admins.has(u.id)));
+    res.json({ users: rows.map(adminUser), total: q('SELECT COUNT(*) AS n FROM users').get().n });
+  }));
+
+  // One endpoint for every user action. Body: { action, rsi? }
+  app.post('/api/admin/users/:uid', wrap((req, res) => {
+    const me = needAdmin(req);
+    const u = q('SELECT * FROM users WHERE id = ?').get(req.params.uid);
+    if (!u) throw new Bad('No such user.', 404);
+    const action = req.body.action;
+    switch (action) {
+      case 'verify': {
+        // Verify by hand, with or without the bio code. Optionally set/correct the handle.
+        let handle = u.rsi_handle;
+        if (req.body.rsi !== undefined && req.body.rsi !== '') {
+          handle = str(req.body.rsi, 40, 'RSI handle');
+          if (!/^[\w-]{3,40}$/.test(handle)) throw new Bad('RSI handles use letters, numbers, - and _ only.');
+        }
+        if (!handle) throw new Bad('This player has no RSI handle yet: type one in.');
+        const taken = q('SELECT id FROM users WHERE rsi_handle = ? COLLATE NOCASE AND rsi_verified = 1 AND id != ?').get(handle, u.id);
+        if (taken) throw new Bad('That handle is already verified on another account.');
+        q('UPDATE users SET rsi_handle = ?, rsi_verified = 1, rsi_requested = 0 WHERE id = ?').run(handle, u.id);
+        notify([u.id], `Your RSI handle ${handle} was verified by a moderator.`);
+        break;
+      }
+      case 'unverify':
+        q('UPDATE users SET rsi_verified = 0, rsi_requested = 0 WHERE id = ?').run(u.id);
+        break;
+      case 'reject':
+        q('UPDATE users SET rsi_requested = 0 WHERE id = ?').run(u.id);
+        notify([u.id], 'We could not find your code on your RSI profile. Check your bio and ask again.');
+        break;
+      case 'ban':
+        if (u.id === me.id) throw new Bad('You cannot ban yourself.');
+        if (isAdmin(u.id)) throw new Bad('Remove their admin role first.');
+        q('UPDATE users SET banned = 1 WHERE id = ?').run(u.id);
+        q('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+        q("UPDATE posts SET status = 'closed' WHERE host_id = ? AND status = 'open'").run(u.id);
+        break;
+      case 'unban':
+        q('UPDATE users SET banned = 0 WHERE id = ?').run(u.id);
+        break;
+      case 'admin':
+      case 'unadmin':
+        if (!isOwner(me.id)) throw new Bad('Only the owner can change admins.', 403);
+        if (isOwner(u.id)) throw new Bad('Owners cannot be changed here.');
+        if (action === 'admin' && u.banned) throw new Bad('Unban them first.');
+        q('UPDATE users SET is_admin = ? WHERE id = ?').run(action === 'admin' ? 1 : 0, u.id);
+        if (action === 'admin') notify([u.id], 'You are now a Crew Call admin. Reload the page to see the Admin tab.');
+        break;
+      default:
+        throw new Bad('Unknown action.');
+    }
+    broadcast('posts', {});
+    res.json({ user: adminUser(q('SELECT * FROM users WHERE id = ?').get(u.id)) });
+  }));
+
+  // ---------- admin: posts ----------
+  app.get('/api/admin/posts', wrap((req, res) => {
+    needAdmin(req);
+    const text = String(req.query.q || '').trim().slice(0, 60);
+    const like = `%${text.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    const status = ['open', 'closed'].includes(req.query.status) ? req.query.status : null;
+    const rows = q(`SELECT p.id, p.title, p.activity, p.status, p.created_at, p.expires_at, p.crew_needed,
+        u.id AS uid, u.username, u.global_name, u.avatar, u.rsi_handle, u.rsi_verified,
+        (SELECT COUNT(*) FROM members m WHERE m.post_id = p.id AND m.status = 'accepted') AS crew,
+        (SELECT COUNT(*) FROM reports r WHERE r.post_id = p.id AND r.resolved = 0) AS reports
+      FROM posts p JOIN users u ON u.id = p.host_id
+      WHERE (? IS NULL OR p.status = ?) AND (? = '' OR p.title LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\'
+        OR u.global_name LIKE ? ESCAPE '\\' OR u.rsi_handle LIKE ? ESCAPE '\\')
+      ORDER BY p.created_at DESC LIMIT 100`).all(status, status, text, like, like, like, like);
+    res.json({ posts: rows.map((r) => ({
+      id: r.id, title: r.title, activity: r.activity, status: r.status, createdAt: r.created_at, expiresAt: r.expires_at,
+      crew: r.crew, crewNeeded: r.crew_needed, reports: r.reports,
+      host: { ...pub({ id: r.uid, username: r.username, global_name: r.global_name, avatar: r.avatar, rsi_handle: r.rsi_handle, rsi_verified: r.rsi_verified }), username: r.username },
+    })) });
+  }));
+  app.delete('/api/admin/posts/:id', wrap((req, res) => {
+    needAdmin(req);
+    const r = q('DELETE FROM posts WHERE id = ?').run(Number(req.params.id));
+    if (!r.changes) throw new Bad('No such post.', 404);
+    broadcast('posts', {});
     res.json({ ok: true });
   }));
 

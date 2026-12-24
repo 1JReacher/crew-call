@@ -183,3 +183,19 @@ dialog form { display: flex; flex-direction: column; min-height: 0; }
 .legal { max-width: 820px; }
 .legal h2 { margin-top: 26px; color: var(--accent); }
 .legal li { margin: 6px 0; }
+
+/* Admin page */
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.admin-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+.admin-bar input { flex: 1; min-width: 0; }
+.admin-row { align-items: flex-start; }
+.admin-row .actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 300px; }
+.admin-row .meta.id { font-size: 11px; opacity: .7; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 7px; margin-left: 4px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
+.tag.good { color: var(--good); border-color: var(--good); }
+.tag.bad { color: #ff6b6b; border-color: #ff6b6b; }
+.tag.admin { color: var(--accent); border-color: var(--accent); }
+.tag.owner { color: #ffc857; border-color: #ffc857; }
+.code.small { font-size: 12px; padding: 1px 6px; }
+@media (max-width: 700px) { .admin-row { flex-wrap: wrap; } .admin-row .actions { max-width: none; justify-content: flex-start; width: 100%; } }
+.admin-bar select { width: auto; flex: 0 0 auto; }
