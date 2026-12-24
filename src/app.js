@@ -787,7 +787,10 @@ export function createApp(cfg) {
   sweep.unref();
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
-  app.use(express.static(join(here, '..', 'public'), { extensions: ['html'] }));
+  // no-cache: browsers re-check (cheap ETag 304) on every load, so updates show up right away.
+  app.use(express.static(join(here, '..', 'public'), {
+    extensions: ['html'], setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+  }));
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
   app.close = () => { clearInterval(sweep); for (const s of streams) s.res.end(); db.close(); };
