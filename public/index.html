@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crew Call: find a crew, no org needed</title>
+  <meta name="description" content="Looking-for-group board for Star Citizen players. Post a run, find temporary crew, no org required.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#"><img src="icon.svg" alt=""><span id="siteName">Crew Call</span></a>
+    <nav class="tabs">
+      <button class="tab active" data-tab="board">Board</button>
+      <button class="tab" data-tab="mine">My crews <span id="mineBadge" class="badge hidden"></span></button>
+      <button class="tab hidden" data-tab="admin" id="adminTab">Reports</button>
+    </nav>
+    <div class="spacer"></div>
+    <button id="newPostBtn" class="btn primary">+ Post LFG</button>
+    <div id="userBox"></div>
+  </header>
+
+  <main>
+    <section id="boardView" class="view">
+      <aside class="filters" id="filters">
+        <div class="filters-head">
+          <h2>Filters</h2>
+          <button id="clearFilters" class="link">Clear</button>
+        </div>
+        <input id="search" type="search" placeholder="Search title, mission, ship..." aria-label="Search">
+        <div id="filterFields"></div>
+        <label class="check"><input type="checkbox" id="fOpen"> Only posts with open seats</label>
+      </aside>
+      <div class="list-wrap">
+        <div class="list-head">
+          <h1 id="countLine">Looking for group</h1>
+          <button id="toggleFilters" class="btn ghost small mobile-only">Filters</button>
+        </div>
+        <div id="postList" class="cards"></div>
+      </div>
+    </section>
+
+    <section id="mineView" class="view hidden">
+      <h2>Hosting</h2>
+      <div id="hostingList" class="cards"></div>
+      <h2>Joined / requested</h2>
+      <div id="joinedList" class="cards"></div>
+    </section>
+
+    <section id="adminView" class="view hidden">
+      <h2>RSI verification requests</h2>
+      <p class="meta">Open the profile, check the code is in the bio, then approve. Never automate this: CIG's Terms forbid bots on their site.</p>
+      <div id="verifyList"></div>
+      <h2>Open reports</h2>
+      <div id="reportList"></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="brought">A PULSAR Corp creation</div>
+    <a href="terms.html">Terms of Service</a> &middot;
+    Fan-made community tool. Not affiliated with Cloud Imperium Games or Roberts Space Industries.
+    Star Citizen&reg; is a trademark of Cloud Imperium Rights LLC.
+  </footer>
+
+  <!-- Create / edit post -->
+  <dialog id="postDialog" class="sheet">
+    <form id="postForm" method="dialog" novalidate>
+      <div class="sheet-head">
+        <h2 id="postFormTitle">Post a looking-for-group</h2>
+        <button type="button" class="x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="sheet-body grid2" id="postFields"></div>
+      <p class="error" id="postError"></p>
+      <div class="sheet-foot">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="postSubmit">Post it</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Post details -->
+  <dialog id="detailDialog" class="sheet">
+    <div class="sheet-head">
+      <h2 id="detailTitle"></h2>
+      <button type="button" class="x" data-close aria-label="Close">&times;</button>
+    </div>
+    <div class="sheet-body" id="detailBody"></div>
+  </dialog>
+
+  <!-- Profile -->
+  <dialog id="profileDialog" class="sheet narrow">
+    <form id="profileForm" method="dialog">
+      <div class="sheet-head">
+        <h2>Your profile</h2>
+        <button type="button" class="x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="sheet-body">
+        <label>RSI handle <small>(required: the Star Citizen name you play on, shown on your posts and requests)</small>
+          <input name="rsi" maxlength="40" placeholder="Your in-game handle" required></label>
+        <div id="verifyBox" class="join-box"></div>
+        <label>Usual region <select name="region" id="profileRegion"></select></label>
+        <label>About you <small>(optional)</small>
+          <textarea name="bio" maxlength="300" rows="3" placeholder="What you like to fly, how long you've played..."></textarea></label>
+        <p class="error" id="profileError"></p>
+      </div>
+      <div class="sheet-foot">
+        <button type="button" class="link danger-link" id="deleteAccount">Delete my account</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Terms gate: shown once per Terms version after logging in -->
+  <dialog id="termsDialog" class="sheet narrow">
+    <div class="sheet-head"><h2>Welcome to Crew Call</h2></div>
+    <div class="sheet-body">
+      <p>Before you post or join a crew, please read and accept the
+        <a href="terms.html" target="_blank" rel="noopener">Crew Call Terms of Service</a>.</p>
+      <p class="meta">Short version: be decent, no scams or real-money trading, use your real RSI handle, you are at least 13,
+        and what happens in game is between the players.</p>
+      <label class="check"><input type="checkbox" id="termsCheck"> I have read and agree to the Terms of Service</label>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="btn ghost" id="termsLater">Not now</button>
+      <button type="button" class="btn primary" id="termsAccept" disabled>Accept</button>
+    </div>
+  </dialog>
+
+  <div id="toasts"></div>
+</body>
+</html>
