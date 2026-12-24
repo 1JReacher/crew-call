@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 
 const env = process.env;
 const port = Number(env.PORT || 3000);
+const host = env.HOST || '0.0.0.0'; // 127.0.0.1 = only reachable through a local reverse proxy
 const cfg = {
   siteName: env.SITE_NAME || 'Crew Call',
   baseUrl: (env.BASE_URL || `http://localhost:${port}`).replace(/\/$/, ''),
@@ -26,4 +27,4 @@ if (!cfg.discord.clientId && !cfg.devLogin) {
 if (cfg.devLogin) console.warn('DEV_LOGIN is on: anyone can log in as anyone. Never use this on a public server.');
 
 const app = createApp(cfg);
-app.listen(port, () => console.log(`${cfg.siteName} running at ${cfg.baseUrl} (port ${port})`));
+app.listen(port, host, () => console.log(`${cfg.siteName} running at ${cfg.baseUrl} (${host}:${port})`));

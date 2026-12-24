@@ -593,6 +593,11 @@ function closeDialog(d) {
 function liveUpdates() {
   const es = new EventSource('api/events');
   let timer;
+  // If a proxy buffers the event stream, fall back to checking every 20 s.
+  let live = false;
+  es.addEventListener('open', () => { live = true; });
+  es.addEventListener('error', () => { live = false; });
+  setInterval(() => { if (!live) { refresh(); if (state.detailId && $('#detailDialog').open) openDetail(state.detailId); } }, 20_000);
   es.addEventListener('posts', () => {
     clearTimeout(timer);
     timer = setTimeout(() => { refresh(); if (state.detailId && $('#detailDialog').open) openDetail(state.detailId); }, 400);
