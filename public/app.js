@@ -120,7 +120,7 @@ function rsiLine(user, extra = []) {
   const bits = [...extra];
   return h('div', { class: 'sub' },
     user.rsi ? ['RSI: ', h('a', { href: rsiUrl(user.rsi), target: '_blank', rel: 'noopener noreferrer', text: user.rsi }),
-      user.verified ? h('span', { class: 'verified', title: 'A moderator checked this RSI profile', text: ' ✓ verified' }) : null]
+      user.verified ? h('span', { class: 'verified', title: 'RSI handle verified', text: ' ✓ verified' }) : null]
       : 'No RSI handle set',
     bits.length ? ` · ${bits.join(' · ')}` : '');
 }
@@ -555,18 +555,39 @@ function renderVerify() {
     h('div', {}, '2. Paste it anywhere in the "Short Bio" of your ',
       h('a', { href: 'https://robertsspaceindustries.com/account/profile', target: '_blank', rel: 'noopener noreferrer', text: 'RSI profile' }),
       ' and save.'),
-    h('div', { text: me.verifyRequested
-      ? '3. Done. A moderator will check your profile by hand and you will get a ping here. Leave the code until then.'
-      : '3. Ask again below once the code is in your bio.' }),
+    h('div', { text: state.rsiAuto
+      ? '3. Press "Check now". We also keep checking by ourselves for a while, and ping you when it is done.'
+      : me.verifyRequested
+        ? '3. Done. A moderator will check your profile and you will get a ping here. Leave the code until then.'
+        : '3. Ask again below once the code is in your bio.' }),
   ] : [];
+  const status = h('div', { class: 'meta' });
+  const start = async () => {
+    try { await api('api/me/verify', { method: 'POST' }); await loadMe(); renderVerify(); }
+    catch (e) { $('#profileError').textContent = e.message; }
+  };
+  const check = async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true; status.textContent = 'Checking your RSI profile…';
+    try {
+      const r = await api('api/me/verify/check', { method: 'POST' });
+      status.textContent = r.message;
+      if (r.verified) { await loadMe(); renderVerify(); toast(r.message); }
+    } catch (e) { status.textContent = e.message; }
+    finally { btn.disabled = false; }
+  };
+  let button = null;
+  if (!me.verifyCode) button = h('button', { type: 'button', class: 'btn small', text: 'Start verification', onclick: start });
+  else if (state.rsiAuto) button = h('button', { type: 'button', class: 'btn small', text: 'Check now', onclick: check });
+  else if (!me.verifyRequested) button = h('button', { type: 'button', class: 'btn small', text: 'The code is in my bio, check it', onclick: start });
   box.replaceChildren(...[
     h('b', { text: 'Get a verified badge (optional)' }),
-    h('div', { class: 'meta', text: 'Shows hosts and crews that this RSI handle is really yours. We never read the RSI website automatically: a moderator checks it.' }),
+    h('div', { class: 'meta', text: state.rsiAuto
+      ? 'Shows hosts and crews that this RSI handle is really yours. Crew Call reads your public RSI profile once to find the code.'
+      : 'Shows hosts and crews that this RSI handle is really yours. A moderator checks your public RSI profile.' }),
     ...steps,
-    (!me.verifyRequested || !me.verifyCode) && h('div', {}, h('button', { type: 'button', class: 'btn small', text: me.verifyCode ? 'The code is in my bio, check it' : 'Start verification', onclick: async () => {
-      try { await api('api/me/verify', { method: 'POST' }); await loadMe(); renderVerify(); }
-      catch (e) { $('#profileError').textContent = e.message; }
-    } })),
+    button && h('div', {}, button),
+    status,
   ].filter(Boolean));
 }
 
@@ -605,6 +626,7 @@ function liveUpdates() {
   es.addEventListener('notify', (e) => {
     const { text, postId } = JSON.parse(e.data);
     toast(text, { postId });
+    if (!postId) loadMe().then(() => { if ($('#profileDialog')?.open) renderVerify(); }).catch(() => {});
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('Crew Call', { body: text });
   });
 }
@@ -619,6 +641,7 @@ async function boot() {
   const [opt, cfg] = await Promise.all([api('api/options'), api('api/config')]);
   state.opt = opt;
   state.devLogin = cfg.devLogin;
+  state.rsiAuto = !!cfg.rsiAutoVerify;
   state.requireRsi = cfg.requireRsi;
   $('#siteName').textContent = cfg.siteName;
   await loadMe();

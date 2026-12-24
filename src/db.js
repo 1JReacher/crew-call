@@ -84,6 +84,7 @@ export function openDb(file) {
     users: {
       tos_version: 'TEXT', tos_at: 'INTEGER', is_admin: 'INTEGER NOT NULL DEFAULT 0',
       rsi_code: 'TEXT', rsi_verified: 'INTEGER NOT NULL DEFAULT 0', rsi_requested: 'INTEGER NOT NULL DEFAULT 0',
+      rsi_requested_at: 'INTEGER', rsi_checked_at: 'INTEGER',
     },
   };
   for (const [table, cols] of Object.entries(addColumns)) {

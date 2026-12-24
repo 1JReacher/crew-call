@@ -20,7 +20,7 @@ Players filter the board on all of these, ask to join with the role they want an
 ### Keeping it to real players
 
 - **RSI handle required.** Before posting or joining, players add the Star Citizen handle they play on. It links to their public RSI profile so hosts can look them up.
-- **Verified badge, checked by a person.** A player puts a code in their RSI profile bio and a moderator opens the profile in a normal browser and approves it from the Reports tab. One verified handle per account. Crew Call **never fetches or scrapes the RSI website**: the [RSI Terms of Service](https://robertsspaceindustries.com/tos) forbid bots, spiders and scrapers, so automatic bio checks are deliberately not built in.
+- **Verified badge.** A player puts a code in their RSI profile bio. With `RSI_AUTO_VERIFY=1` (default) Crew Call reads that one public citizen page to find the code: only for players who asked, when they press *Check now* and every few minutes while the request is open (for up to 2 days), never more than one RSI request every 2 seconds. One verified handle per account. **Heads-up for self-hosters:** the [RSI Terms of Service](https://robertsspaceindustries.com/tos) restrict bots and scrapers on their website. Whether you turn this on is your call; with `RSI_AUTO_VERIFY=0` a moderator opens the profile in a normal browser and approves it from the Reports tab instead.
 - **No throwaway Discord accounts.** Accounts younger than `MIN_DISCORD_ACCOUNT_DAYS` (default 30) can't log in. The age comes from the Discord id itself, no extra permission needed.
 - **Terms of Service gate.** Everyone accepts the Terms once (and again when `TERMS_VERSION` changes) before they can post or join.
 - Reports, bans, and "delete my account" (removes everything stored about you).
@@ -59,6 +59,7 @@ Crew Call only asks for the `identify` scope: your Discord id, name and avatar. 
 | `DB_FILE` | SQLite file location (default `data/crewcall.db`) |
 | `TRUST_PROXY` | `1` when behind nginx / Caddy / IIS / a tunnel |
 | `REQUIRE_RSI_HANDLE` | `1` (default) = RSI handle needed to post or join |
+| `RSI_AUTO_VERIFY` | `1` (default) = check the verify code on the public RSI profile automatically, `0` = moderators check by hand |
 | `MIN_DISCORD_ACCOUNT_DAYS` | Minimum Discord account age to log in (default 30, `0` = off) |
 | `TERMS_VERSION` | Bump when you change the Terms: everyone accepts again |
 | `ADMIN_CLAIM_CODE` | One-time code to make the first admin from the browser |

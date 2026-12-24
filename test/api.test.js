@@ -2,12 +2,26 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
+import { parseCitizen } from '../src/rsi.js';
+
+// Fake RSI website: handle (lower case) -> bio. Unknown handles get a 404.
+const rsiBios = new Map();
+const citizenPage = (handle, bio) => `<p class="entry"><span class="label">Handle name</span>
+  <strong class="value">${handle}</strong></p><div class="entry bio"><span class="label">Bio</span>
+  <div class="value">${bio}</div></div>`;
+const fakeRsi = async (url) => {
+  const handle = decodeURIComponent(url.split('/').pop());
+  const hit = [...rsiBios].find(([k]) => k === handle.toLowerCase());
+  if (!hit) return new Response('nope', { status: 404 });
+  return new Response(citizenPage(hit[1].handle, hit[1].bio), { status: 200 });
+};
 
 let server, base;
 before(async () => {
   const app = createApp({
     siteName: 'Crew Call', baseUrl: 'http://localhost', dbFile: ':memory:', discord: {},
     webhookUrl: '', adminIds: ['dev-admin'], maxOpenPosts: 2, trustProxy: false, devLogin: true, adminClaimCode: 'CLAIM-TEST-1',
+    rsiAutoVerify: true, rsiFetch: fakeRsi,
   });
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
@@ -166,4 +180,31 @@ test('admin claim code works once', async () => {
   assert.equal((await ivy('/api/admin/verify')).status, 200);
   const jo = await login('Jo');
   assert.equal((await jo('/api/admin/claim', { method: 'POST', body: { code: 'CLAIM-TEST-1' } })).status, 409);
+});
+
+test('automatic RSI verification', async () => {
+  assert.deepEqual(parseCitizen(citizenPage('Kit_SC', 'Hi &amp; o7<br>CREWCALL-ABCD1234')), { handle: 'Kit_SC', bio: 'Hi & o7 CREWCALL-ABCD1234' });
+  const kit = await login('Kit');
+  assert.equal((await kit('/api/me/verify/check', { method: 'POST' })).status, 400, 'no code yet');
+  const { code } = (await kit('/api/me/verify', { method: 'POST' })).data;
+
+  let r = await kit('/api/me/verify/check', { method: 'POST' });
+  assert.equal(r.data.verified, false);
+  assert.match(r.data.message, /No RSI citizen/);
+
+  rsiBios.set('kit_sc', { handle: 'Kit_SC', bio: 'just a pilot' });
+  r = await kit('/api/me/verify/check', { method: 'POST' });
+  assert.equal(r.data.verified, false);
+  assert.match(r.data.message, /not in the bio/);
+
+  rsiBios.set('kit_sc', { handle: 'Kit_SC', bio: `o7 ${code.toLowerCase()} see you out there` });
+  r = await kit('/api/me/verify/check', { method: 'POST' });
+  assert.equal(r.data.verified, true, r.data.message);
+  const me = (await kit('/api/me')).data.user;
+  assert.equal(me.verified, true);
+  assert.equal(me.rsi, 'Kit_SC', 'handle takes the RSI spelling');
+
+  // The same handle can't be verified twice.
+  const lee = await login('Lee');
+  assert.equal((await lee('/api/me', { method: 'PATCH', body: { rsi: 'KIT_SC' } })).status, 400);
 });

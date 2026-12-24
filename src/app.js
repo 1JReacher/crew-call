@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 import { openDb } from './db.js';
 import * as O from './options.js';
+import { fetchCitizen } from './rsi.js';
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -23,6 +24,8 @@ export function createApp(cfg) {
   const termsVersion = cfg.termsVersion || '2026-12-24';
   const requireRsi = cfg.requireRsi !== false;
   const minAccountDays = cfg.minAccountDays ?? 30;
+  const rsiAuto = !!cfg.rsiAutoVerify;
+  const rsiFetch = cfg.rsiFetch || fetch;
   if (cfg.trustProxy) app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
@@ -229,7 +232,7 @@ export function createApp(cfg) {
   // ---------- profile ----------
   app.get('/api/options', (req, res) => res.json(O.ALL));
   app.get('/api/config', (req, res) => res.json({
-    devLogin: cfg.devLogin, siteName: cfg.siteName, termsVersion, requireRsi, minAccountDays,
+    devLogin: cfg.devLogin, siteName: cfg.siteName, termsVersion, requireRsi, minAccountDays, rsiAutoVerify: rsiAuto,
   }));
 
   app.get('/api/me', wrap((req, res) => {
@@ -279,19 +282,73 @@ export function createApp(cfg) {
     res.json({ ok: true });
   }));
 
-  // RSI verification, done by a human moderator. CIG's Terms of Service forbid
-  // bots and scrapers on their website, so Crew Call never fetches RSI pages:
-  // the player puts a code in their RSI profile bio, a moderator opens the
-  // profile in a normal browser and approves.
+  // RSI verification: the player puts a code in their RSI profile bio.
+  // With RSI_AUTO_VERIFY on, Crew Call reads that one public profile page to
+  // find it (when the player presses Check, and every few minutes while a
+  // request is open). Otherwise a moderator checks it by hand.
+  // Note: RSI's Terms of Service restrict automated access to their website;
+  // whoever runs a Crew Call server decides whether to turn this on.
   app.post('/api/me/verify', wrap((req, res) => {
     const u = needUser(req);
     if (!u.rsi_handle) throw new Bad('Add your RSI handle first.');
     if (u.rsi_verified) throw new Bad('Your RSI handle is already verified.');
     limit(`verify:${u.id}`, 5, DAY);
     const code = u.rsi_code || `CREWCALL-${randomBytes(4).toString('hex').toUpperCase()}`;
-    q('UPDATE users SET rsi_code = ?, rsi_requested = 1 WHERE id = ?').run(code, u.id);
+    q('UPDATE users SET rsi_code = ?, rsi_requested = 1, rsi_requested_at = ? WHERE id = ?').run(code, now(), u.id);
     res.json({ code });
   }));
+
+  // One RSI page check for one user. -> { verified, message }
+  let lastRsiFetch = 0;
+  async function checkRsi(uid) {
+    const u = q('SELECT * FROM users WHERE id = ?').get(uid);
+    if (!u?.rsi_handle || !u.rsi_code || u.rsi_verified) return { verified: !!u?.rsi_verified, message: 'Nothing to check.' };
+    // Never more than one RSI request every 2 seconds from this server.
+    const wait = lastRsiFetch + 2000 - now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastRsiFetch = now();
+    q('UPDATE users SET rsi_checked_at = ? WHERE id = ?').run(now(), uid);
+    const page = await fetchCitizen(u.rsi_handle, rsiFetch);
+    if (page.status === 'notfound') return { verified: false, message: `No RSI citizen called "${u.rsi_handle}". Check the spelling in your profile.` };
+    if (page.status !== 'ok') return { verified: false, message: 'Could not reach the RSI website right now. Try again in a few minutes.' };
+    if (!page.bio.toUpperCase().includes(u.rsi_code.toUpperCase())) {
+      return { verified: false, message: `The code is not in the bio of ${page.handle} yet. RSI can take a minute to show a saved bio.` };
+    }
+    const fresh = q('SELECT * FROM users WHERE id = ?').get(uid);
+    if (!fresh || fresh.rsi_handle?.toLowerCase() !== page.handle.toLowerCase()) return { verified: false, message: 'Your handle changed, start again.' };
+    const taken = q('SELECT id FROM users WHERE rsi_handle = ? COLLATE NOCASE AND rsi_verified = 1 AND id != ?').get(page.handle, uid);
+    if (taken) return { verified: false, message: 'That RSI handle is verified on another account. Contact a moderator if it is yours.' };
+    q('UPDATE users SET rsi_handle = ?, rsi_verified = 1, rsi_requested = 0 WHERE id = ?').run(page.handle, uid);
+    notify([uid], `Your RSI handle ${page.handle} is verified. You can remove the code from your RSI bio now.`);
+    return { verified: true, message: `${page.handle} is verified. You can remove the code from your bio now.` };
+  }
+
+  app.post('/api/me/verify/check', wrap(async (req, res) => {
+    const u = needUser(req);
+    if (!rsiAuto) throw new Bad('Automatic checks are off on this server: a moderator will check your profile.');
+    if (!u.rsi_code) throw new Bad('Start verification first.');
+    if (u.rsi_verified) return res.json({ verified: true, message: 'Already verified.' });
+    limit(`rsicheck:${u.id}`, 6, HOUR);
+    limit('rsicheck:all', 60, 60_000);
+    res.json(await checkRsi(u.id));
+  }));
+
+  // Open requests are re-checked in the background: every 3 minutes for the
+  // first hour, then every 30 minutes, for up to 2 days.
+  let rsiBusy = false;
+  async function rsiSweep() {
+    if (!rsiAuto || rsiBusy) return;
+    rsiBusy = true;
+    try {
+      const t = now();
+      const due = q(`SELECT id FROM users WHERE rsi_requested = 1 AND rsi_verified = 0 AND rsi_code IS NOT NULL
+        AND rsi_handle IS NOT NULL AND rsi_requested_at > ?
+        AND (rsi_checked_at IS NULL OR rsi_checked_at < ? - CASE WHEN rsi_requested_at > ? THEN 180000 ELSE 1800000 END)
+        ORDER BY rsi_checked_at LIMIT 10`).all(t - 2 * DAY, t, t - HOUR);
+      for (const { id } of due) await checkRsi(id);
+    } catch (e) { console.error('RSI sweep failed:', e.message); }
+    finally { rsiBusy = false; }
+  }
 
   // ---------- posts ----------
   function readPostBody(b) {
@@ -616,6 +673,7 @@ export function createApp(cfg) {
   // ---------- housekeeping + static files ----------
   const sweep = setInterval(() => {
     closeExpired();
+    rsiSweep();
     q('DELETE FROM sessions WHERE expires_at <= ?').run(now());
     q("DELETE FROM posts WHERE status = 'closed' AND expires_at <= ?").run(now() - 30 * DAY);
     for (const [k, list] of hits) if (!list.some((t) => now() - t < DAY)) hits.delete(k);

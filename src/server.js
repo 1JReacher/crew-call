@@ -19,6 +19,7 @@ const cfg = {
   requireRsi: env.REQUIRE_RSI_HANDLE !== '0',
   minAccountDays: Number(env.MIN_DISCORD_ACCOUNT_DAYS ?? 30),
   adminClaimCode: env.ADMIN_CLAIM_CODE || '',
+  rsiAutoVerify: env.RSI_AUTO_VERIFY !== '0',
 };
 
 if (!cfg.discord.clientId && !cfg.devLogin) {
