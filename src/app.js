@@ -3,6 +3,7 @@ import express from 'express';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { openDb } from './db.js';
 import * as O from './options.js';
 import { fetchCitizen } from './rsi.js';
@@ -787,6 +788,12 @@ export function createApp(cfg) {
   sweep.unref();
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // index.html asks for app.js/style.css with ?v=<server start>, so each deploy gets fresh URLs
+  // (Cloudflare forces a 4 h browser cache on .js/.css whatever we send).
+  const build = Date.now().toString(36);
+  const indexHtml = readFileSync(join(here, '..', 'public', 'index.html'), 'utf8')
+    .replace('href="style.css"', `href="style.css?v=${build}"`).replace('src="app.js"', `src="app.js?v=${build}"`);
+  app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(indexHtml));
   // no-cache: browsers re-check (cheap ETag 304) on every load, so updates show up right away.
   app.use(express.static(join(here, '..', 'public'), {
     extensions: ['html'], setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
