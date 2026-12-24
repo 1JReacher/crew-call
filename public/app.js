@@ -633,7 +633,7 @@ async function memberAction(p, uid, action) {
 function openProfile() {
   const f = $('#profileForm');
   $('#profileRegion').replaceChildren(h('option', { value: '', text: 'Not set' }),
-    state.opt.regions.map((r) => h('option', { value: r.id, text: r.label })));
+    ...state.opt.regions.map((r) => h('option', { value: r.id, text: r.label })));
   f.elements.rsi.value = state.me.rsi || '';
   f.elements.region.value = state.me.region || '';
   f.elements.bio.value = state.me.bio || '';
